@@ -194,7 +194,18 @@ jobs:
           echo no | "$ANDROID_HOME/cmdline-tools/$(ls "$ANDROID_HOME/cmdline-tools" | sort -V | tail -1)/bin/avdmanager" create avd --force -n screenerbot-ci --package "$SYSTEM_IMAGE" --device pixel_2
           "$ANDROID_HOME/emulator/emulator" -port 5554 -avd screenerbot-ci -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off > /tmp/screenerbot-emulator.log 2>&1 &
           EMULATOR_PID=$!
+          collect_diagnostics() {
+            DIAG="$GITHUB_WORKSPACE/android/build/diagnostics"
+            mkdir -p "$DIAG"
+            cp /tmp/screenerbot-emulator.log "$DIAG/emulator-process.log" 2>/dev/null || true
+            "$ADB" devices -l > "$DIAG/adb-devices.txt" 2>&1 || true
+            "$ADB" -s emulator-5554 logcat -b all -d -v threadtime > "$DIAG/emulator-logcat.txt" 2>&1 || true
+            "$ADB" -s emulator-5554 shell dumpsys activity services io.screenerbot.mobile.debug > "$DIAG/services.txt" 2>&1 || true
+            "$ADB" -s emulator-5554 shell dumpsys activity processes > "$DIAG/processes.txt" 2>&1 || true
+            "$ADB" -s emulator-5554 shell getprop > "$DIAG/getprop.txt" 2>&1 || true
+          }
           cleanup() {
+            collect_diagnostics
             "$ADB" -s emulator-5554 emu kill >/dev/null 2>&1 || true
             kill "$EMULATOR_PID" >/dev/null 2>&1 || true
           }
@@ -247,20 +258,13 @@ jobs:
             fi
             sleep 2
           done
-          "$ADB" -s emulator-5554 shell input keyevent 82
-          "$ADB" -s emulator-5554 shell settings put global window_animation_scale 0.0
-          "$ADB" -s emulator-5554 shell settings put global transition_animation_scale 0.0
-          "$ADB" -s emulator-5554 shell settings put global animator_duration_scale 0.0
+          # Do not send input events during headless boot: the input service can
+          # be unavailable on resource-constrained GitHub-hosted emulators.
           cd android
           set +e
           gradle --no-daemon connectedDebugAndroidTest
           TEST_EXIT=$?
           set -e
-          mkdir -p build/diagnostics
-          "$ADB" -s emulator-5554 logcat -d -v threadtime > build/diagnostics/emulator-logcat.txt 2>&1 || true
-          "$ADB" -s emulator-5554 shell dumpsys activity services io.screenerbot.mobile.debug > build/diagnostics/services.txt 2>&1 || true
-          "$ADB" -s emulator-5554 shell dumpsys activity processes > build/diagnostics/processes.txt 2>&1 || true
-          "$ADB" -s emulator-5554 shell pm list packages -3 > build/diagnostics/installed-packages.txt 2>&1 || true
           exit "$TEST_EXIT"
 
       - name: Upload emulator diagnostics
