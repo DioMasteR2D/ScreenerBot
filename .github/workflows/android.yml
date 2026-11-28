@@ -248,16 +248,7 @@ jobs:
             fi
             sleep 2
           done
-          echo "Waiting for Android input service..."
-          for i in $(seq 1 120); do
-            if "$ADB" -s emulator-5554 shell service check input 2>&1 | grep -q "found"; then break; fi
-            if [ "$i" -eq 120 ]; then
-              cat /tmp/screenerbot-emulator.log
-              echo "Android input service did not become available" >&2
-              exit 1
-            fi
-            sleep 2
-          done
+          # Instrumentation does not require the Android input service; skip it.
           # Do not send input events during headless boot: the input service can
           # be unavailable on resource-constrained GitHub-hosted emulators.
           cd android
