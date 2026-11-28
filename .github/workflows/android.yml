@@ -188,8 +188,10 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" "$SYSTEM_IMAGE"
           set -o pipefail
-          echo no | "$ANDROID_HOME/cmdline-tools/$(ls "$ANDROID_HOME/cmdline-tools" | sort -V | tail -1)/bin/avdmanager" create avd --force -n screenerbot-ci --package "$SYSTEM_IMAGE" --device pixel_2
+          # Keep AVD creation and emulator launch on the same explicit AVD home.
           export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/$(ls "$ANDROID_HOME/cmdline-tools" | sort -V | tail -1)/bin/avdmanager" create avd --force -n screenerbot-ci --package "$SYSTEM_IMAGE" --device pixel_2
           "$ANDROID_HOME/emulator/emulator" -port 5554 -avd screenerbot-ci -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off > /tmp/screenerbot-emulator.log 2>&1 &
           EMULATOR_PID=$!
           cleanup() {
@@ -198,14 +200,39 @@ jobs:
           }
           trap cleanup EXIT
           "$ADB" start-server
-          "$ADB" -s emulator-5554 wait-for-device
+          echo "Waiting up to 180 seconds for emulator ADB registration..."
+          ADB_READY=0
+          for i in $(seq 1 90); do
+            if "$ADB" -s emulator-5554 get-state >/dev/null 2>&1; then
+              ADB_READY=1
+              break
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              cat /tmp/screenerbot-emulator.log
+              echo "Emulator process exited before ADB registration" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          if [ "$ADB_READY" -ne 1 ]; then
+            cat /tmp/screenerbot-emulator.log
+            "$ADB" devices -l || true
+            echo "ADB did not register emulator within 180 seconds" >&2
+            exit 1
+          fi
           echo "Waiting for Android boot..."
           for i in $(seq 1 600); do
             BOOT="$("$ADB" -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
             if [ "$BOOT" = "1" ]; then break; fi
             if [ "$i" -eq 600 ]; then
               cat /tmp/screenerbot-emulator.log
+              "$ADB" -s emulator-5554 logcat -d -t 300 || true
               echo "Emulator boot timed out" >&2
+              exit 1
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              cat /tmp/screenerbot-emulator.log
+              echo "Emulator process exited during Android boot" >&2
               exit 1
             fi
             sleep 2
