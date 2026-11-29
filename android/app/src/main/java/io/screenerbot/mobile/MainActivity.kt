@@ -171,7 +171,28 @@ class MainActivity : Activity() {
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
             webChromeClient = WebChromeClient()
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onRenderProcessGone(
+                    view: WebView,
+                    detail: android.webkit.RenderProcessGoneDetail
+                ): Boolean {
+                    // Android requires the host to handle renderer termination;
+                    // otherwise a crashed Chromium renderer can terminate the app.
+                    if (::webView.isInitialized && webView === view) {
+                        view.stopLoading()
+                        (view.parent as? ViewGroup)?.removeView(view)
+                        view.destroy()
+                        showStartupScreen()
+                        status.text = buildString {
+                            append("Η προβολή του dashboard σταμάτησε απρόσμενα.")
+                            append("\nΗ τοπική μηχανή παραμένει ανεξάρτητη.")
+                            append("\nΆνοιξε ξανά την εφαρμογή ή πάτησε Επανάληψη.")
+                            append("\nRenderer crashed: ${detail.didCrash()}")
+                        }
+                    }
+                    return true
+                }
+            }
 
             // Inject the local per-process session token only into same-origin API calls.
             val quotedToken = JSONObject.quote(token)
