@@ -115,7 +115,7 @@ jobs:
       - name: Cache Android emulator system image
         uses: actions/cache@v4
         with:
-          path: /usr/local/lib/android/sdk/system-images/android-35/google_apis/x86_64
+          path: /usr/local/lib/android/sdk/system-images/android-35/default/x86_64
           key: android-emulator-api35-google-apis-x86_64-v1
 
       - name: Checkout
@@ -136,7 +136,7 @@ jobs:
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
-          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "emulator" "system-images;android-35;google_apis;x86_64"
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "emulator" "system-images;android-35;default;x86_64"
 
       - name: Configure Android NDK
         run: |
@@ -181,7 +181,7 @@ jobs:
           set -euo pipefail
           ADB="$ANDROID_HOME/platform-tools/adb"
           test -x "$ADB"
-          SYSTEM_IMAGE="system-images;android-35;google_apis;x86_64"
+          SYSTEM_IMAGE="system-images;android-35;default;x86_64"
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -type f -name sdkmanager -print -quit)"
           # sdkmanager exits successfully after accepting the prompt; `yes` then gets SIGPIPE.
           # Disable pipefail for this pipeline so that expected SIGPIPE is not treated as a CI failure.
@@ -192,7 +192,7 @@ jobs:
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/$(ls "$ANDROID_HOME/cmdline-tools" | sort -V | tail -1)/bin/avdmanager" create avd --force -n screenerbot-ci --package "$SYSTEM_IMAGE" --device pixel_2
-          "$ANDROID_HOME/emulator/emulator" -port 5554 -avd screenerbot-ci -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off > /tmp/screenerbot-emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -port 5554 -avd screenerbot-ci -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off -memory 4096 -cores 2 > /tmp/screenerbot-emulator.log 2>&1 &
           EMULATOR_PID=$!
           collect_diagnostics() {
             DIAG="$GITHUB_WORKSPACE/android/build/diagnostics"
