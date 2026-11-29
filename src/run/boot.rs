@@ -67,39 +67,26 @@ pub async fn boot() {
         "Logger initialized, attempting to load config...",
     );
 
-    // Android's first launch has no config.toml yet. In that state the app
-    // must enter the normal first-run initialization flow in run_bot(), where
-    // the local dashboard lets the user choose Explore Mode or complete setup.
-    // Calling load_config() unconditionally here used to treat a missing file
-    // as fatal and process::exit(1) terminated the entire Android application.
-    // Existing configs are still loaded and validated before service startup.
+    // Load configuration on every platform, including first-run Android.
+    // load_config() deliberately creates the in-memory default Config when
+    // config.toml does not exist; run_bot() still detects the missing file and
+    // enters the first-run dashboard flow. Skipping this load leaves CONFIG
+    // uninitialized, while service registration and dashboard routes read it.
     #[cfg(target_os = "android")]
-    let should_load_config = crate::paths::get_config_path().exists();
-    #[cfg(not(target_os = "android"))]
-    let should_load_config = true;
-
-    #[cfg(target_os = "android")]
-    crate::android::record_startup_stage("Checking Android configuration");
-    if should_load_config {
-        if let Err(e) = load_config() {
-            let detail = e.to_string();
-            crate::errors::StartupError::from(super::Error::config_load(e)).emit();
-            logger::flush();
-            #[cfg(target_os = "android")]
-            {
-                crate::android::record_startup_error(detail);
-                return;
-            }
-            #[cfg(not(target_os = "android"))]
-            std::process::exit(1);
+    crate::android::record_startup_stage("Loading configuration (defaults if first run)");
+    if let Err(e) = load_config() {
+        let detail = e.to_string();
+        crate::errors::StartupError::from(super::Error::config_load(e)).emit();
+        logger::flush();
+        #[cfg(target_os = "android")]
+        {
+            crate::android::record_startup_error(detail);
+            return;
         }
-        logger::info(LogTag::System, "Configuration loaded successfully");
-    } else {
-        logger::info(
-            LogTag::System,
-            "No Android config.toml found - continuing to first-run initialization",
-        );
+        #[cfg(not(target_os = "android"))]
+        std::process::exit(1);
     }
+    logger::info(LogTag::System, "Configuration initialized successfully");
 
     // Detect and log the system/network proxy once (used by HTTP, RPC and WS).
     // Must run AFTER config load so `[network] proxy` is available.
